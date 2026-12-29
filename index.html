@@ -35,7 +35,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var
 <h1>Para ti, una canción</h1>
 <section id="start">
 <label for="name">Tu nombre</label><input id="name" placeholder="Ej. Alex">
-<button id="reg">Registrarme</button>
+<button id="reg" disabled>Continuar</button>
 </section>
 <section id="pair" hidden>
 <label for="code">Código secreto</label><input id="code" maxlength="12" autocomplete="off" autocapitalize="characters">
@@ -58,48 +58,25 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var
 <label for="song">Pega aquí el enlace</label><input id="song" type="url" placeholder="https://…">
 <label for="msg">Mensaje</label><textarea id="msg" rows="2" placeholder="Me acordé de ti porque…"></textarea>
 <button id="send">Dedicar canción</button>
-<button class="g" id="out">Cerrar sesión</button>
+<button class="g" id="out">Salir de la sala</button>
 <p id="status" role="status"></p>
 <h2>Nuestras canciones</h2>
 <div id="list"></div>
 </section>
 </main>
-<script>
+<script type="module">
+const V='https://www.gstatic.com/firebasejs/12.0.0/';
+const [{initializeApp},A,F]=await Promise.all(['app','auth','firestore'].map(m=>import(V+'firebase-'+m+'.js')));
+const app=initializeApp({
+ apiKey:"AIzaSyDtuV1lWFTpze7WyQ6g4Zn8wDxETkfSfMo",
+ authDomain:"dedicatoria-cc8ff.firebaseapp.com",
+ projectId:"dedicatoria-cc8ff",
+ storageBucket:"dedicatoria-cc8ff.firebasestorage.app",
+ messagingSenderId:"978294100929",
+ appId:"1:978294100929:web:b37cd140f64c7393b01540"
+});
+const auth=A.getAuth(app),db=F.getFirestore(app);
 const $=id=>document.getElementById(id);
-let who=[],me=0,items=[],timer,name='',code='',shown=false;
-const fail=t=>$('err').textContent=t;
-const screen=id=>{['start','pair','room'].forEach(s=>$(s).hidden=s!==id);fail('')};
-function enter(i){me=i;try{sessionStorage.setItem('yo',who[i])}catch(e){}shown=false;screen('room');draw()}
-$('reg').onclick=()=>{
- name=$('name').value.trim();
- if(!name)return fail('Escribe tu nombre.');
- const i=who.indexOf(name);
- if(i>=0)return enter(i);
- $('code').value='';screen('pair');
-};
-$('make').onclick=()=>{
- if(code)return fail('Ya hay una sala. Únete con su código.');
- const c=$('code').value.trim().toUpperCase();
- if(c&&c.length<6)return fail('Usa al menos 6 caracteres.');
- const abc='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
- code=c||Array.from(crypto.getRandomValues(new Uint32Array(8)),n=>abc[n%abc.length]).join('');
- who=[name];enter(0);
-};
-$('join').onclick=()=>{
- if(!code||$('code').value.trim().toUpperCase()!==code)return fail('Ese código no coincide con ninguna sala.');
- if(who.length>1)return fail('La sala ya está completa.');
- who.push(name);enter(1);
-};
-$('show').onclick=()=>{shown=!shown;draw()};
-$('share').onclick=async()=>{
- const text='Únete a nuestra sala de canciones con este código: '+code;
- try{await navigator.share({text})}catch(e){
-  if(e.name==='AbortError')return;
-  try{await navigator.clipboard.writeText(text);$('share').textContent='Copiado'}
-  catch(x){shown=true;draw()}
- }
-};
-$('out').onclick=()=>{try{sessionStorage.removeItem('yo')}catch(e){}$('name').value='';$('note').hidden=true;$('share').textContent='Compartir';screen('start')};
 function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
 const HOSTS=['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be','open.spotify.com','itunes.apple.com','spotify.link','music.apple.com'];
 function link(v){try{const u=new URL(v);return u.protocol==='https:'&&HOSTS.includes(u.hostname)?u:null}catch(e){return null}}
@@ -139,45 +116,85 @@ document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{
   list.forEach(x=>{const c=el('button',x.title,'g');c.onclick=()=>{picked=x;$('song').value=x.url;R.textContent='';say('Elegiste: '+x.title)};R.append(c)});
  }catch(e){R.textContent='';say('No se pudo buscar: '+e.message)}
 });
-const state=()=>({who,code,items,t:document.body.dataset.t||'rosa'});
-function apply(d){who=[...d.who];code=d.code;items=d.items.filter(x=>x.url);theme(d.t)}
-function save(){put('sala',JSON.stringify(state()))}
-function theme(t){document.body.dataset.t=t;
- [...$('themes').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.th===t))}
-try{const d=JSON.parse(get('sala'));if(d)apply(d)}catch(e){}
+let uid='',name='',code='',room=null,songs=[],shown=false,stops=[],timer;
+const fail=t=>$('err').textContent=t;
+const screen=id=>{['start','pair','room'].forEach(x=>$(x).hidden=x!==id);fail('')};
+const roomRef=c=>F.doc(db,'salas',c);
+function theme(t){document.body.dataset.t=t;[...$('themes').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.th===t))}
+const partner=()=>room?.members.find(m=>m!==uid);
 function draw(){
- save();
- $('info').textContent='Hola, '+who[me]+'. '+(who[1-me]?'Tu sala es con '+who[1-me]+'.':'Falta que tu pareja se una.');
- $('secret').textContent=shown?code:'••••••••';
- $('show').textContent=shown?'Ocultar':'Mostrar';
+ if(!room)return;
+ const p=partner();
+ $('info').textContent='Hola, '+room.names[uid]+'. '+(p?'Tu sala es con '+room.names[p]+'.':'Falta que tu pareja se una.');
+ $('secret').textContent=shown?code:'••••••••';$('show').textContent=shown?'Ocultar':'Mostrar';
  const L=$('list');L.textContent='';
- if(!items.length)L.append(el('p','Todavía no hay canciones. Dedica la primera.'));
- items.forEach(s=>{
+ if(!songs.length)L.append(el('p','Todavía no hay canciones. Dedica la primera.'));
+ songs.forEach(x=>{
+  const u=link(x.url);if(!u)return;
   const d=el('div','','tape'),r=el('div','','reels');r.append(el('i',''),el('i',''));
-  const u=link(s.url);if(!u)return;
-  const h=u.hostname,n=h.includes('spotify')?'Spotify':h.includes('apple')?'Apple Music':'YouTube';
-  d.append(el('div',s.title||'Canción de '+n,'song'),r,el('div','De '+who[s.from]+' para '+who[1-s.from]));
-  if(s.msg)d.append(el('p',s.msg));
-  const k=el('a','Escuchar en '+n,'b');k.href=u.href;k.target='_blank';k.rel='noopener';d.append(k,el('p',u.href));
-  L.append(d);
+  d.append(el('div',x.title||'Una canción','song'),r,el('div','De '+(room.names[x.from]||'tu pareja')));
+  if(x.msg)d.append(el('p',x.msg));
+  const k=el('a','Escuchar','b');k.href=u.href;k.target='_blank';k.rel='noopener';d.append(k);L.append(d);
  });
 }
-$('send').onclick=()=>{
- if(!who[1-me]){$('status').textContent='Podrás dedicar cuando tu pareja se una.';return}
- const u=link($('song').value.trim());
- if(!u){$('status').textContent='Pega un enlace https de YouTube, Spotify o Apple Music.';return}
- items.unshift({url:u.href,title:picked&&picked.url===$('song').value.trim()?picked.title:'',msg:$('msg').value.trim(),from:me});
- $('song').value=$('msg').value='';draw();
- const n=$('note');n.textContent='💌 Notificación para '+who[1-me]+': '+who[me]+' te ha dedicado una canción.';
- n.hidden=false;clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,4000);
+function leave(){stops.forEach(f=>f());stops=[];room=null;songs=[];code='';put('code','');screen('pair')}
+function enter(c){
+ stops.forEach(f=>f());code=c;put('code',c);shown=false;screen('room');let first=true;
+ const lost=()=>{leave();fail('No se pudo abrir la sala. Revisa las reglas de Firestore.')};
+ stops=[F.onSnapshot(roomRef(c),x=>{if(!x.exists())return;room=x.data();theme(room.t);draw()},lost),
+  F.onSnapshot(F.query(F.collection(db,'salas',c,'canciones'),F.orderBy('at','desc')),q=>{
+   songs=q.docs.map(x=>x.data());
+   if(!first&&q.docChanges().some(ch=>ch.type==='added'&&ch.doc.data().from!==uid)){
+    const n=$('note');n.textContent='💌 Tu pareja te ha dedicado una canción.';n.hidden=false;
+    clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,5000);
+   }
+   first=false;draw();
+  },lost)];
+}
+const typed=()=>$('code').value.trim().toUpperCase();
+$('reg').onclick=()=>{name=$('name').value.trim().slice(0,30);if(!name)return fail('Escribe tu nombre.');put('name',name);screen('pair')};
+$('make').onclick=async()=>{
+ let c=typed();
+ if(c&&!/^[A-Z0-9]{8,12}$/.test(c))return fail('Usa de 8 a 12 letras o números.');
+ if(!c){const abc='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';c=Array.from(crypto.getRandomValues(new Uint32Array(8)),n=>abc[n%abc.length]).join('')}
+ try{
+  if((await F.getDoc(roomRef(c))).exists())return fail('Ese código ya existe.');
+  await F.setDoc(roomRef(c),{members:[uid],names:{[uid]:name},t:'rosa'});enter(c);
+ }catch(e){fail('No se pudo crear: '+e.code)}
 };
-$('themes').onclick=e=>{const t=e.target.dataset.th;if(t){theme(t);save()}};
-(async()=>{
- const p=new URLSearchParams(location.search),c=p.get('code');
- try{const i=who.indexOf(sessionStorage.getItem('yo'));if(i>=0)enter(i)}catch(e){}
- if(c){history.replaceState(null,'',redirect);
-  try{await token({grant_type:'authorization_code',code:c,redirect_uri:redirect,code_verifier:get('ver')});say('Spotify conectado.')}
-  catch(e){say('No se pudo conectar Spotify.')}}
-})();
+$('join').onclick=async()=>{
+ const c=typed();if(!c)return fail('Escribe el código.');
+ try{
+  const x=await F.getDoc(roomRef(c));if(!x.exists())return fail('No existe una sala con ese código.');
+  if(!x.data().members.includes(uid))await F.updateDoc(roomRef(c),{members:F.arrayUnion(uid),['names.'+uid]:name});
+  enter(c);
+ }catch(e){fail(e.code==='permission-denied'?'La sala ya está completa o el código no es válido.':'No se pudo unir: '+e.code)}
+};
+$('show').onclick=()=>{shown=!shown;draw()};
+$('share').onclick=async()=>{
+ const text='Únete a nuestra sala en '+redirect+' con este código: '+code;
+ try{await navigator.share({text})}catch(e){if(e.name==='AbortError')return;
+  try{await navigator.clipboard.writeText(text);$('share').textContent='Copiado'}catch(x){shown=true;draw()}}
+};
+$('send').onclick=async()=>{
+ if(!partner())return say('Podrás dedicar cuando tu pareja se una.');
+ const v=$('song').value.trim(),u=link(v);
+ if(!u)return say('Elige una canción o pega un enlace de YouTube, Spotify o Apple Music.');
+ try{
+  await F.addDoc(F.collection(db,'salas',code,'canciones'),{url:u.href,title:picked&&picked.url===v?picked.title:'',msg:$('msg').value.trim().slice(0,500),from:uid,at:F.serverTimestamp()});
+  $('song').value=$('msg').value='';say('Canción dedicada.');
+ }catch(e){say('No se pudo enviar: '+e.code)}
+};
+$('themes').onclick=e=>{const t=e.target.dataset.th;if(t&&code)F.updateDoc(roomRef(code),{t}).catch(()=>say('No se pudo cambiar el tema.'))};
+$('out').onclick=leave;
+const c=new URLSearchParams(location.search).get('code');
+if(c){history.replaceState(null,'',redirect);
+ try{await token({grant_type:'authorization_code',code:c,redirect_uri:redirect,code_verifier:get('ver')});say('Spotify conectado.')}catch(e){say('No se pudo conectar Spotify.')}}
+try{
+ uid=(await A.signInAnonymously(auth)).user.uid;
+ name=get('name');$('name').value=name;
+ if(name&&get('code'))enter(get('code'));
+ $('reg').disabled=false;
+}catch(e){fail('No se pudo conectar con Firebase: '+e.code)}
 </script>
 </body></html>
