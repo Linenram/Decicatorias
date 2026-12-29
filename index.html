@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Para ti, una canción</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Figtree:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6d9e0;--card:#fff;--ink:#34112a;--ac:#b3204f;--on:#fff}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;min-height:100vh}
+body[data-t=rock]{--bg:#191316;--card:#2d2329;--ink:#f7ede8;--ac:#e8333f;--on:#fff}
+body[data-t=pop]{--bg:#ffd9e8;--card:#fffafd;--ink:#3b2150;--ac:#8a3fa8;--on:#fff;animation:pastel 12s infinite alternate}
+@keyframes pastel{33%{background:#d6ecff}66%{background:#ddf6dc}100%{background:#fff0c2}}
+.disc{display:none;width:130px;height:130px;margin:14px auto;border-radius:50%;background:radial-gradient(circle,#191316 0 4px,var(--ac) 5px 22px,transparent 23px),conic-gradient(#000,#555,#000,#000,#555,#000);border:2px solid #777;animation:spin 3s linear infinite}
+body[data-t=rock] .disc{display:block}
+@keyframes spin{to{transform:rotate(360deg)}}
+#results button{display:block;width:100%;text-align:left;border-radius:8px;margin-top:6px;font-weight:400}
+@media (prefers-reduced-motion:reduce){body,.disc{animation:none!important}}
+main{max-width:420px;margin:auto;padding:20px}
+h1{font:700 2.6rem/1 Caveat,cursive;margin:0 0 16px}
+label{display:block;margin:12px 0 4px;font-weight:700}
+input,textarea{width:100%;font:inherit;padding:11px;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink)}
+button,.b{font:700 1rem Figtree,system-ui,sans-serif;padding:11px 16px;border:2px solid var(--ac);border-radius:99px;background:var(--ac);color:var(--on);cursor:pointer;text-decoration:none;display:inline-block;margin:12px 6px 0 0}
+.g{background:transparent;color:var(--ink);border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tape{background:var(--card);border:3px solid var(--ink);border-radius:14px;padding:14px;margin-top:14px;overflow-wrap:anywhere}
+.song{font:700 1.8rem/1.1 Caveat,cursive}
+.reels{display:flex;justify-content:center;gap:56px;background:var(--ink);border-radius:40px;padding:8px;margin:10px 0}
+.reels i{width:30px;height:30px;border-radius:50%;border:7px dotted var(--bg)}
+#note{position:fixed;left:12px;right:12px;top:0;margin:calc(env(safe-area-inset-top,0px) + 10px) auto 0;max-width:400px;background:var(--card);border:2px solid var(--ac);border-radius:14px;padding:12px}
+[hidden]{display:none!important}
+#results button{display:block;width:100%;text-align:left;border-radius:8px;margin-top:6px}
+</style></head><body>
+<div id="note" role="status" hidden></div>
+<main>
+<h1>Para ti, una canción</h1>
+<section id="start">
+<label for="name">Tu nombre</label><input id="name" placeholder="Ej. Alex">
+<button id="reg">Registrarme</button>
+</section>
+<section id="pair" hidden>
+<label for="code">Código secreto</label><input id="code" maxlength="12" autocomplete="off" autocapitalize="characters">
+<button id="make">Crear sala</button><button class="g" id="join">Unirme con código</button>
+<p>Para crear, puedes dejarlo vacío y se genera uno. Para unirte, escribe el que te compartieron.</p>
+</section>
+<p id="err" role="alert"></p>
+<section id="room" hidden>
+<p id="info"></p>
+<div class="tape"><b>Código secreto: <span id="secret"></span></b><br><button class="g" id="show">Mostrar</button><button id="share">Compartir</button></div>
+<div id="themes"><button class="g" data-th="rosa" aria-pressed="true">Rosa</button><button class="g" data-th="rock">Rock</button><button class="g" data-th="pop">Pop</button></div>
+<div class="disc" aria-hidden="true"></div>
+<label for="q">¿Qué canción buscas?</label><input id="q" placeholder="Nombre o artista">
+<div><button class="g" data-s="youtube">YouTube</button><button class="g" data-s="spotify">Spotify</button><button class="g" data-s="apple">Apple Music</button></div>
+<div id="results"></div>
+<details><summary>Claves (solo se guardan en este navegador)</summary>
+<label for="yt">Clave de YouTube Data API</label><input id="yt" type="password">
+<label for="sp">Client ID de Spotify</label><input id="sp">
+<button class="g" id="login">Conectar Spotify</button></details>
+<label for="song">Pega aquí el enlace</label><input id="song" type="url" placeholder="https://…">
+<label for="msg">Mensaje</label><textarea id="msg" rows="2" placeholder="Me acordé de ti porque…"></textarea>
+<button id="send">Dedicar canción</button>
+<button class="g" id="out">Cerrar sesión</button>
+<p id="status" role="status"></p>
+<h2>Nuestras canciones</h2>
+<div id="list"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let who=[],me=0,items=[],timer,name='',code='',shown=false;
+const fail=t=>$('err').textContent=t;
+const screen=id=>{['start','pair','room'].forEach(s=>$(s).hidden=s!==id);fail('')};
+function enter(i){me=i;try{sessionStorage.setItem('yo',who[i])}catch(e){}shown=false;screen('room');draw()}
+$('reg').onclick=()=>{
+ name=$('name').value.trim();
+ if(!name)return fail('Escribe tu nombre.');
+ const i=who.indexOf(name);
+ if(i>=0)return enter(i);
+ $('code').value='';screen('pair');
+};
+$('make').onclick=()=>{
+ if(code)return fail('Ya hay una sala. Únete con su código.');
+ const c=$('code').value.trim().toUpperCase();
+ if(c&&c.length<6)return fail('Usa al menos 6 caracteres.');
+ const abc='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+ code=c||Array.from(crypto.getRandomValues(new Uint32Array(8)),n=>abc[n%abc.length]).join('');
+ who=[name];enter(0);
+};
+$('join').onclick=()=>{
+ if(!code||$('code').value.trim().toUpperCase()!==code)return fail('Ese código no coincide con ninguna sala.');
+ if(who.length>1)return fail('La sala ya está completa.');
+ who.push(name);enter(1);
+};
+$('show').onclick=()=>{shown=!shown;draw()};
+$('share').onclick=async()=>{
+ const text='Únete a nuestra sala de canciones con este código: '+code;
+ try{await navigator.share({text})}catch(e){
+  if(e.name==='AbortError')return;
+  try{await navigator.clipboard.writeText(text);$('share').textContent='Copiado'}
+  catch(x){shown=true;draw()}
+ }
+};
+$('out').onclick=()=>{try{sessionStorage.removeItem('yo')}catch(e){}$('name').value='';$('note').hidden=true;$('share').textContent='Compartir';screen('start')};
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+const HOSTS=['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be','open.spotify.com','itunes.apple.com','spotify.link','music.apple.com'];
+function link(v){try{const u=new URL(v);return u.protocol==='https:'&&HOSTS.includes(u.hostname)?u:null}catch(e){return null}}
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}};
+const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+['yt','sp'].forEach(k=>{$(k).value=get(k);$(k).onchange=()=>put(k,$(k).value.trim())});
+let picked=null;
+const say=t=>$('status').textContent=t;
+const redirect=location.origin+location.pathname;
+const b64=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+async function json(url,opt){const r=await fetch(url,opt);if(!r.ok)throw new Error(r.status);return r.json()}
+async function token(extra){
+ const d=await json('https://accounts.spotify.com/api/token',{method:'POST',body:new URLSearchParams({client_id:get('sp'),...extra})});
+ put('tok',d.access_token);put('exp',Date.now()+d.expires_in*1000);if(d.refresh_token)put('ref',d.refresh_token);
+}
+$('login').onclick=async()=>{
+ put('sp',$('sp').value.trim());if(!get('sp'))return say('Pega primero tu Client ID de Spotify.');
+ const v=b64(crypto.getRandomValues(new Uint8Array(48)));put('ver',v);
+ const c=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))));
+ location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:get('sp'),response_type:'code',redirect_uri:redirect,code_challenge_method:'S256',code_challenge:c});
+};
+const SEARCH={
+ async apple(q){const d=await json('https://itunes.apple.com/search?'+new URLSearchParams({term:q,entity:'song',limit:5,country:'MX'}));
+  return d.results.map(x=>({url:x.trackViewUrl,title:x.trackName+', '+x.artistName}))},
+ async youtube(q){if(!get('yt'))throw new Error('Falta la clave de YouTube (abre Claves).');
+  const d=await json('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',maxResults:5,q,key:get('yt')}));
+  const txt=t=>new DOMParser().parseFromString(t,'text/html').body.textContent;
+  return d.items.map(x=>({url:'https://www.youtube.com/watch?v='+x.id.videoId,title:txt(x.snippet.title)}))},
+ async spotify(q){if(Date.now()>+get('exp')){if(!get('ref'))throw new Error('Conecta Spotify (abre Claves).');await token({grant_type:'refresh_token',refresh_token:get('ref')})}
+  const d=await json('https://api.spotify.com/v1/search?'+new URLSearchParams({q,type:'track',limit:5}),{headers:{Authorization:'Bearer '+get('tok')}});
+  return d.tracks.items.map(x=>({url:x.external_urls.spotify,title:x.name+', '+x.artists.map(a=>a.name).join(' y ')}))}
+};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{
+ const q=$('q').value.trim(),R=$('results');if(!q)return say('Escribe qué canción buscas.');
+ R.textContent='Buscando…';say('');
+ try{const list=await SEARCH[b.dataset.s](q);R.textContent=list.length?'':'Sin resultados.';
+  list.forEach(x=>{const c=el('button',x.title,'g');c.onclick=()=>{picked=x;$('song').value=x.url;R.textContent='';say('Elegiste: '+x.title)};R.append(c)});
+ }catch(e){R.textContent='';say('No se pudo buscar: '+e.message)}
+});
+const state=()=>({who,code,items,t:document.body.dataset.t||'rosa'});
+function apply(d){who=[...d.who];code=d.code;items=d.items.filter(x=>x.url);theme(d.t)}
+function save(){put('sala',JSON.stringify(state()))}
+function theme(t){document.body.dataset.t=t;
+ [...$('themes').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.th===t))}
+try{const d=JSON.parse(get('sala'));if(d)apply(d)}catch(e){}
+function draw(){
+ save();
+ $('info').textContent='Hola, '+who[me]+'. '+(who[1-me]?'Tu sala es con '+who[1-me]+'.':'Falta que tu pareja se una.');
+ $('secret').textContent=shown?code:'••••••••';
+ $('show').textContent=shown?'Ocultar':'Mostrar';
+ const L=$('list');L.textContent='';
+ if(!items.length)L.append(el('p','Todavía no hay canciones. Dedica la primera.'));
+ items.forEach(s=>{
+  const d=el('div','','tape'),r=el('div','','reels');r.append(el('i',''),el('i',''));
+  const u=link(s.url);if(!u)return;
+  const h=u.hostname,n=h.includes('spotify')?'Spotify':h.includes('apple')?'Apple Music':'YouTube';
+  d.append(el('div',s.title||'Canción de '+n,'song'),r,el('div','De '+who[s.from]+' para '+who[1-s.from]));
+  if(s.msg)d.append(el('p',s.msg));
+  const k=el('a','Escuchar en '+n,'b');k.href=u.href;k.target='_blank';k.rel='noopener';d.append(k,el('p',u.href));
+  L.append(d);
+ });
+}
+$('send').onclick=()=>{
+ if(!who[1-me]){$('status').textContent='Podrás dedicar cuando tu pareja se una.';return}
+ const u=link($('song').value.trim());
+ if(!u){$('status').textContent='Pega un enlace https de YouTube, Spotify o Apple Music.';return}
+ items.unshift({url:u.href,title:picked&&picked.url===$('song').value.trim()?picked.title:'',msg:$('msg').value.trim(),from:me});
+ $('song').value=$('msg').value='';draw();
+ const n=$('note');n.textContent='💌 Notificación para '+who[1-me]+': '+who[me]+' te ha dedicado una canción.';
+ n.hidden=false;clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,4000);
+};
+$('themes').onclick=e=>{const t=e.target.dataset.th;if(t){theme(t);save()}};
+(async()=>{
+ const p=new URLSearchParams(location.search),c=p.get('code');
+ try{const i=who.indexOf(sessionStorage.getItem('yo'));if(i>=0)enter(i)}catch(e){}
+ if(c){history.replaceState(null,'',redirect);
+  try{await token({grant_type:'authorization_code',code:c,redirect_uri:redirect,code_verifier:get('ver')});say('Spotify conectado.')}
+  catch(e){say('No se pudo conectar Spotify.')}}
+})();
+</script>
+</body></html>
